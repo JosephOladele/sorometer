@@ -2,7 +2,9 @@
 //! Per-owner notes in persistent storage. Write cost grows with the note's
 //! size, which makes it a good subject for a profiler.
 
-use soroban_sdk::{contract, contracterror, contractevent, contractimpl, Address, Bytes, Env, Symbol};
+use soroban_sdk::{
+    contract, contracterror, contractevent, contractimpl, Address, Bytes, Env, Symbol,
+};
 
 /// Notes larger than this are refused, well under the network's entry size limit.
 pub const MAX_NOTE_BYTES: u32 = 8_192;
@@ -35,7 +37,9 @@ impl Notes {
             return Err(Error::TooLarge);
         }
         let size = value.len();
-        env.storage().persistent().set(&(owner.clone(), key.clone()), &value);
+        env.storage()
+            .persistent()
+            .set(&(owner.clone(), key.clone()), &value);
         NoteSaved { owner, key, size }.publish(&env);
         Ok(())
     }
@@ -74,7 +78,10 @@ mod test {
         client.put(&owner, &symbol_short!("a"), &note);
         assert_eq!(client.get(&owner, &symbol_short!("a")), note);
         client.remove(&owner, &symbol_short!("a"));
-        assert_eq!(client.try_get(&owner, &symbol_short!("a")), Err(Ok(Error::NotFound)));
+        assert_eq!(
+            client.try_get(&owner, &symbol_short!("a")),
+            Err(Ok(Error::NotFound))
+        );
     }
 
     #[test]
@@ -84,6 +91,9 @@ mod test {
         let client = NotesClient::new(&env, &env.register(Notes, ()));
         let owner = Address::generate(&env);
         let big = Bytes::from_array(&env, &[0u8; 8_193]);
-        assert_eq!(client.try_put(&owner, &symbol_short!("big"), &big), Err(Ok(Error::TooLarge)));
+        assert_eq!(
+            client.try_put(&owner, &symbol_short!("big"), &big),
+            Err(Ok(Error::TooLarge))
+        );
     }
 }
