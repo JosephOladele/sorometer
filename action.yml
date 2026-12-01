@@ -1,0 +1,56 @@
+name: sorometer
+description: Measure what Soroban contract calls cost and fail when they exceed a budget or grow past a baseline
+branding:
+  icon: activity
+  color: blue
+
+inputs:
+  config:
+    description: Scenario file
+    default: sorometer.toml
+  baseline:
+    description: A JSON report from an earlier run (for example from main) to compare with
+    required: false
+  budget:
+    description: A TOML file of per-call caps
+    required: false
+  tolerance:
+    description: Allowed growth over the baseline, in percent
+    default: "5"
+  output:
+    description: Where to write this run's JSON report
+    default: sorometer-report.json
+  args:
+    description: Extra arguments for `sorometer run`
+    required: false
+
+outputs:
+  report:
+    description: Path of the JSON report
+    value: ${{ inputs.output }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install sorometer
+      shell: bash
+      run: cargo install --locked --path "$GITHUB_ACTION_PATH/crates/sorometer-cli" --root "$RUNNER_TEMP/sorometer"
+    - name: Run sorometer
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        BASELINE: ${{ inputs.baseline }}
+        BUDGET: ${{ inputs.budget }}
+        TOLERANCE: ${{ inputs.tolerance }}
+        OUTPUT: ${{ inputs.output }}
+        EXTRA: ${{ inputs.args }}
+      run: |
+        set -o pipefail
+        cmd=("$RUNNER_TEMP/sorometer/bin/sorometer" run -c "$CONFIG" -o "$OUTPUT" --tolerance "$TOLERANCE" --format markdown)
+        if [ -n "$BASELINE" ] && [ -f "$BASELINE" ]; then cmd+=(--baseline "$BASELINE"); fi
+        if [ -n "$BUDGET" ]; then cmd+=(--budget "$BUDGET"); fi
+        # Word splitting is intended: EXTRA holds several flags.
+        # shellcheck disable=SC2206
+        if [ -n "$EXTRA" ]; then cmd+=($EXTRA); fi
+        { echo "### sorometer"; echo; } >> "$GITHUB_STEP_SUMMARY"
+        "${cmd[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

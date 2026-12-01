@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/). The JSON report format has its own `version` field; changes to it are called out explicitly.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-02
+
+### Added
+- `sorometer run`: deploy contracts from WASM in the Soroban host, run the calls in a scenario file and report CPU instructions, memory, ledger entries, read and write bytes, event bytes and the estimated fee for each, with each value's share of the Mainnet per-transaction limit.
+- Scenario file (`sorometer.toml`): generated accounts, Stellar Asset Contracts with minted balances, contracts with constructor arguments, and calls with typed arguments, repeats, clock advances and expected failures.
+- Checks: network limits (warning at 80%, failure above 100%), per-call budgets from a TOML file, and growth over a baseline report beyond a tolerance. Exit code 1 when a check fails, 2 when the run cannot complete.
+- `sorometer compare` for two JSON reports and `sorometer init` for a starter scenario.
+- Output as a table, Markdown or JSON.
+- GitHub Action (`action.yml`) that installs sorometer, runs a scenario and writes the Markdown report to the job summary.
+- Example `counter` and `notes` contracts with a scenario and budget.

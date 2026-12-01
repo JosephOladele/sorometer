@@ -1,0 +1,156 @@
+# sorometer
+
+**sorometer measures what each call to your Soroban contract costs (CPU, memory, ledger entries, bytes, events and the fee) and fails CI when a change makes a call exceed a budget, grow past a baseline or approach a Mainnet limit. It builds on the official tooling: it runs your real WASM in the same Soroban host `soroban-sdk` tests use and takes limits and fees from the snapshots that ship with it, adding the scenario file, regression checks and CI gate those tools leave to you.**
+
+[![CI](https://github.com/sorocon-labs/sorometer/actions/workflows/ci.yml/badge.svg)](https://github.com/sorocon-labs/sorometer/actions/workflows/ci.yml)
+[![Security](https://github.com/sorocon-labs/sorometer/actions/workflows/security.yml/badge.svg)](https://github.com/sorocon-labs/sorometer/actions/workflows/security.yml)
+![soroban-sdk](https://img.shields.io/badge/soroban--sdk-29.0.1-blue)
+![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)
+
+```text
+$ sorometer run -c examples/sorometer.toml --budget examples/budget.toml
+Call                      CPU instructions          Memory  Entries  Write bytes  Event bytes  Fee (stroops)
+counter first increment       230,955 (0%)  1,131,155 (2%)   3 (0%)     132 (0%)       0 (0%)          7,986
+counter steady increment      234,250 (0%)  1,131,669 (2%)   3 (0%)     132 (0%)       0 (0%)          4,340
+notes put 16 bytes            320,651 (0%)  1,209,836 (2%)   7 (1%)     220 (0%)     172 (1%)      2,211,976
+notes put 4 KB                324,009 (0%)  1,214,596 (2%)   7 (1%)   4,300 (3%)     172 (1%)      2,376,611
+notes get 4 KB                293,548 (0%)  1,207,809 (2%)   3 (0%)       0 (0%)       0 (0%)            206
+notes get missing             288,007 (0%)  1,204,525 (2%)   3 (0%)       0 (0%)       0 (0%)            202
+xlm transfer                  170,303 (0%)     28,910 (0%)   9 (2%)     520 (0%)     236 (1%)      3,332,262
+
+Percentages are of the per-transaction limit (Stellar Mainnet snapshot in soroban-sdk).
+```
+
+## Why
+
+A contract that fits the network limits today can stop fitting after an innocent refactor: a bigger storage entry, one more cross-contract call, an event with a new field. The Stellar CLI shows a transaction's resources when you simulate it on a network, and `soroban-sdk` can meter a call inside a unit test, but neither tracks costs from one commit to the next. sorometer turns those measurements into a file you can review, diff and gate on.
+
+- **Real WASM, real host.** Contracts are deployed from their `.wasm`, so VM instantiation and storage sizes are included.
+- **No network, no keys.** Everything runs locally against the host; auth is mocked.
+- **Three checks.** Mainnet per-transaction limits, per-call budgets, and growth over a baseline report.
+- **CI-ready.** A GitHub Action writes the report to the job summary; exit codes are 0 clean, 1 check failed, 2 run failed.
+
+## Quick start
+
+```bash
+cargo install --locked --git https://github.com/sorocon-labs/sorometer sorometer-cli
+
+stellar contract build                      # your contract's WASM
+sorometer init                              # writes a starter sorometer.toml
+sorometer run                               # table of costs
+sorometer run -o base.json                  # save a baseline
+sorometer run --baseline base.json          # fail if anything grew more than 5%
+```
+
+Try it on this repository's examples (needs the Stellar CLI):
+
+```bash
+git clone https://github.com/sorocon-labs/sorometer && cd sorometer
+(cd examples && stellar contract build)
+cargo run -p sorometer-cli -- run -c examples/sorometer.toml --budget examples/budget.toml
+```
+
+Full walkthrough: [docs/install.md](docs/install.md).
+
+## A scenario
+
+```toml
+accounts = ["alice", "bob"]
+
+[[tokens]]                       # a Stellar Asset Contract, no WASM needed
+name = "usdc"
+admin = "alice"
+mint = { alice = 1_000_000_000 }
+
+[[contracts]]
+name = "vault"
+wasm = "target/wasm32v1-none/release/vault.wasm"
+constructor = ["@usdc"]
+
+[[calls]]
+name = "deposit"
+contract = "vault"
+function = "deposit"
+args = ["@alice", "i128:5_000_000"]
+repeat = 3                       # measure the third run, in steady state
+```
+
+Arguments are `type:value` strings (`u32:1`, `i128:-5`, `symbol:abc`, `string:hi`, `bytes:0xdead`, `bool:true`, `void`) or `@name` for an account, token or contract. Everything is in [docs/configuration.md](docs/configuration.md).
+
+## In CI
+
+```yaml
+- uses: stellar/stellar-cli@v28.1.0
+- run: stellar contract build
+- uses: sorocon-labs/sorometer@main
+  with:
+    config: sorometer.toml
+    budget: sorometer-budget.toml
+    baseline: base/sorometer-report.json   # optional, e.g. downloaded from main
+```
+
+## How it works
+
+```mermaid
+flowchart LR
+    S[sorometer.toml] --> P[scenario<br/>parse and validate]
+    W[contract .wasm] --> R
+    P --> R[runner<br/>soroban-sdk host]
+    R -- "resources and fee per call" --> M[(report.json)]
+    M --> C{checks}
+    L[Mainnet limits<br/>from soroban-sdk] --> C
+    B[budget.toml] --> C
+    BL[baseline report] --> C
+    C --> O[table / Markdown / JSON<br/>exit 0, 1 or 2]
+```
+
+1. The **scenario** module parses `sorometer.toml` and checks every name and argument before anything runs.
+2. The **runner** creates a host with `soroban-sdk`'s test utilities, generates accounts, deploys Stellar Asset Contracts and your WASM, then invokes each call and reads the metered resources and fee estimate of the last run.
+3. The **report** is a versioned JSON file, rendered as a table or Markdown.
+4. **Checks** compare it with the Mainnet limits, an optional budget and an optional baseline.
+
+## Modules
+
+| Module | Paths | Docs |
+|---|---|---|
+| scenario | `crates/sorometer-core/src/scenario.rs`, `args.rs` | [docs/modules/scenario.md](docs/modules/scenario.md) |
+| runner | `crates/sorometer-core/src/runner.rs` | [docs/modules/runner.md](docs/modules/runner.md) |
+| report | `crates/sorometer-report/src/model.rs`, `render.rs` | [docs/modules/report.md](docs/modules/report.md) |
+| budget | `crates/sorometer-report/src/budget.rs` | [docs/modules/budget.md](docs/modules/budget.md) |
+| cli | `crates/sorometer-cli` | [docs/modules/cli.md](docs/modules/cli.md) |
+| action | `action.yml` | [docs/modules/action.md](docs/modules/action.md) |
+| devx | `.github`, `docs`, `examples` | [docs/modules/devx.md](docs/modules/devx.md) |
+
+## Configuration
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `-c, --config` | `sorometer.toml` | Scenario file |
+| `-o, --output` | none | Also write the JSON report here |
+| `--baseline` | none | Earlier JSON report to compare with |
+| `--budget` | none | TOML file of per-call caps |
+| `--tolerance` | `5` | Allowed growth over the baseline, in percent |
+| `--warn-at` | `80` | Warn when a call uses this share of a network limit, in percent |
+| `--format` | `table` | `table`, `markdown` or `json` |
+| `--allow-errors` | off | Report failing calls without failing the run |
+
+Scenario keys, budget metrics and action inputs: [docs/configuration.md](docs/configuration.md).
+
+## Documentation
+
+- [Install](docs/install.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md)
+- Modules: [scenario](docs/modules/scenario.md), [runner](docs/modules/runner.md), [report](docs/modules/report.md), [budget](docs/modules/budget.md), [cli](docs/modules/cli.md), [action](docs/modules/action.md), [devx](docs/modules/devx.md)
+
+## Limitations
+
+- Fees use the Mainnet fee snapshot in `soroban-sdk`, whose rent rate is a deliberate overestimate. Treat fees as an upper bound and compare them between runs rather than with a live network.
+- Transaction size and the return value are not metered, as `soroban-sdk` documents for its cost estimates.
+- Arguments cover scalar types, bytes, strings, symbols and addresses; vectors, maps and contract types are tracked in [ISSUES.md](ISSUES.md).
+
+## Contributing
+
+Contributions are welcome, including through [Drips Wave](https://www.drips.network/wave) (issues labelled `Stellar Wave`). Read [CONTRIBUTING.md](CONTRIBUTING.md), pick an issue from [ISSUES.md](ISSUES.md), and comment to get assigned before you start.
+
+## License
+
+[Apache-2.0](LICENSE)

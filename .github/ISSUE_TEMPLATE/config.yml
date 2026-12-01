@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/sorocon-labs/sorometer/security/advisories/new
+    about: Please report vulnerabilities privately, not as public issues.
+  - name: Issue index (ISSUES.md)
+    url: https://github.com/sorocon-labs/sorometer/blob/main/ISSUES.md
+    about: Every open issue, grouped by module and effort. Check it before filing a duplicate.

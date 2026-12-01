@@ -1,0 +1,303 @@
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use thiserror::Error;
+
+use crate::model::{Metric, Outcome, Report, METRICS};
+
+// === Types
+
+/// Absolute caps per call, read from a budget file:
+///
+/// ```toml
+/// [calls.increment]
+/// instructions = 2_000_000
+/// fee = 50_000
+/// ```
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Budget {
+    #[serde(default)]
+    pub calls: BTreeMap<String, CallBudget>,
+}
+
+/// Metric name to cap. Names are those of `Metric::name`.
+pub type CallBudget = BTreeMap<String, i64>;
+
+#[derive(Debug, Error)]
+pub enum BudgetError {
+    #[error("budget file: {0}")]
+    Parse(#[from] toml::de::Error),
+    #[error("budget for `{call}` names unknown metric `{metric}` (known: {known})")]
+    UnknownMetric {
+        call: String,
+        metric: String,
+        known: String,
+    },
+}
+
+impl Budget {
+    pub fn parse(text: &str) -> Result<Budget, BudgetError> {
+        let budget: Budget = toml::from_str(text)?;
+        for (call, caps) in &budget.calls {
+            for metric in caps.keys() {
+                if Metric::from_name(metric).is_none() {
+                    return Err(BudgetError::UnknownMetric {
+                        call: call.clone(),
+                        metric: metric.clone(),
+                        known: METRICS.map(Metric::name).join(", "),
+                    });
+                }
+            }
+        }
+        Ok(budget)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindingKind {
+    Warning,
+    Failure,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub kind: FindingKind,
+    pub message: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckOptions<'a> {
+    pub budget: Option<&'a Budget>,
+    pub baseline: Option<&'a Report>,
+    /// Allowed growth over the baseline, in percent.
+    pub tolerance_pct: u32,
+    /// Warn when a call uses at least this share of a network limit, in percent.
+    pub warn_at_pct: u32,
+    /// Fail calls that error instead of only reporting them.
+    pub fail_on_error: bool,
+}
+
+impl Default for CheckOptions<'_> {
+    fn default() -> Self {
+        CheckOptions {
+            budget: None,
+            baseline: None,
+            tolerance_pct: 5,
+            warn_at_pct: 80,
+            fail_on_error: true,
+        }
+    }
+}
+
+// === Checks
+
+fn finding(kind: FindingKind, message: String) -> Finding {
+    Finding { kind, message }
+}
+
+/// Checks a report against network limits, an optional budget and an
+/// optional baseline. Failures make `sorometer` exit non-zero.
+pub fn check(report: &Report, options: &CheckOptions) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for m in &report.measurements {
+        if let Outcome::Error { message } = &m.outcome {
+            let kind = if options.fail_on_error {
+                FindingKind::Failure
+            } else {
+                FindingKind::Warning
+            };
+            out.push(finding(kind, format!("`{}` failed: {message}", m.name)));
+            continue;
+        }
+        for metric in METRICS {
+            let value = metric.value(m);
+            if let Some(limit) = metric.limit(&report.limits).filter(|l| *l > 0) {
+                if value > limit {
+                    out.push(finding(
+                        FindingKind::Failure,
+                        format!(
+                            "`{}` uses {value} {}, over the network limit of {limit}",
+                            m.name,
+                            metric.name()
+                        ),
+                    ));
+                } else if value * 100 >= limit * options.warn_at_pct as i64 {
+                    out.push(finding(
+                        FindingKind::Warning,
+                        format!(
+                            "`{}` uses {}% of the {} limit",
+                            m.name,
+                            value * 100 / limit,
+                            metric.name()
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(budget) = options.budget {
+        for (call, caps) in &budget.calls {
+            let Some(m) = report.get(call) else {
+                out.push(finding(
+                    FindingKind::Warning,
+                    format!("budget names `{call}`, which the scenario does not run"),
+                ));
+                continue;
+            };
+            if m.outcome != Outcome::Ok {
+                continue;
+            }
+            for (name, cap) in caps {
+                let metric = Metric::from_name(name).expect("validated by Budget::parse");
+                let value = metric.value(m);
+                if value > *cap {
+                    out.push(finding(
+                        FindingKind::Failure,
+                        format!("`{call}` {name} is {value}, over its budget of {cap}"),
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(baseline) = options.baseline {
+        for m in &report.measurements {
+            let Some(before) = baseline.get(&m.name) else {
+                continue;
+            };
+            if m.outcome != Outcome::Ok || before.outcome != Outcome::Ok {
+                continue;
+            }
+            for metric in METRICS {
+                let (old, new) = (metric.value(before), metric.value(m));
+                if new > old && (new - old) * 100 > old * options.tolerance_pct as i64 {
+                    let pct = if old == 0 {
+                        "new".to_string()
+                    } else {
+                        format!("+{}%", (new - old) * 100 / old)
+                    };
+                    out.push(finding(
+                        FindingKind::Failure,
+                        format!(
+                            "`{}` {} went from {old} to {new} ({pct}), over the {}% tolerance",
+                            m.name,
+                            metric.name(),
+                            options.tolerance_pct
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::fixtures::*;
+
+    fn failures(f: &[Finding]) -> usize {
+        f.iter().filter(|f| f.kind == FindingKind::Failure).count()
+    }
+
+    #[test]
+    fn clean_report_has_no_findings() {
+        let r = report(vec![measurement("a", 1_000_000, 100)]);
+        assert!(check(&r, &CheckOptions::default()).is_empty());
+    }
+
+    #[test]
+    fn over_the_network_limit_fails() {
+        let r = report(vec![measurement("a", 500_000_000, 100)]);
+        let f = check(&r, &CheckOptions::default());
+        assert_eq!(failures(&f), 1);
+        assert!(f[0].message.contains("over the network limit"), "{f:?}");
+    }
+
+    #[test]
+    fn near_the_limit_warns() {
+        let r = report(vec![measurement("a", 360_000_000, 100)]);
+        let f = check(&r, &CheckOptions::default());
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].kind, FindingKind::Warning);
+        assert!(f[0].message.contains("90%"), "{f:?}");
+    }
+
+    #[test]
+    fn budget_caps_fail() {
+        let budget = Budget::parse("[calls.a]\ninstructions = 1_000\nfee = 1_000\n").unwrap();
+        let r = report(vec![measurement("a", 2_000, 10)]);
+        let f = check(
+            &r,
+            &CheckOptions {
+                budget: Some(&budget),
+                ..Default::default()
+            },
+        );
+        assert_eq!(failures(&f), 1);
+        assert!(f[0].message.contains("over its budget of 1000"), "{f:?}");
+    }
+
+    #[test]
+    fn budget_rejects_unknown_metrics() {
+        let err = Budget::parse("[calls.a]\ngas = 1\n").unwrap_err();
+        assert!(err.to_string().contains("unknown metric `gas`"), "{err}");
+    }
+
+    #[test]
+    fn budget_for_a_missing_call_warns() {
+        let budget = Budget::parse("[calls.gone]\nfee = 1\n").unwrap();
+        let r = report(vec![measurement("a", 1, 1)]);
+        let f = check(
+            &r,
+            &CheckOptions {
+                budget: Some(&budget),
+                ..Default::default()
+            },
+        );
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].kind, FindingKind::Warning);
+    }
+
+    #[test]
+    fn growth_within_tolerance_passes_and_beyond_fails() {
+        let base = report(vec![measurement("a", 1_000_000, 1_000)]);
+        let within = report(vec![measurement("a", 1_040_000, 1_000)]);
+        let beyond = report(vec![measurement("a", 1_100_000, 1_000)]);
+        let opts = CheckOptions {
+            baseline: Some(&base),
+            ..Default::default()
+        };
+        assert!(check(&within, &opts).is_empty());
+        let f = check(&beyond, &opts);
+        assert_eq!(failures(&f), 1);
+        assert!(f[0].message.contains("+10%"), "{f:?}");
+    }
+
+    #[test]
+    fn improvements_never_fail() {
+        let base = report(vec![measurement("a", 1_000_000, 1_000)]);
+        let better = report(vec![measurement("a", 500_000, 500)]);
+        let opts = CheckOptions {
+            baseline: Some(&base),
+            ..Default::default()
+        };
+        assert!(check(&better, &opts).is_empty());
+    }
+
+    #[test]
+    fn errors_fail_unless_allowed() {
+        let mut m = measurement("a", 1, 1);
+        m.outcome = Outcome::Error {
+            message: "trap".into(),
+        };
+        let r = report(vec![m]);
+        assert_eq!(failures(&check(&r, &CheckOptions::default())), 1);
+        let lenient = CheckOptions {
+            fail_on_error: false,
+            ..Default::default()
+        };
+        assert_eq!(failures(&check(&r, &lenient)), 0);
+    }
+}

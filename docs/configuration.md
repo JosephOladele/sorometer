@@ -1,0 +1,94 @@
+# Configuration
+
+## Scenario file
+
+`sorometer.toml` by default (`-c` to choose another). Unknown keys are rejected, and every name and argument is checked before anything runs.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `accounts` | list of names | `[]` | Accounts to generate. Refer to them as `@name` |
+| `ledger.timestamp` | integer | `1700000000` | Ledger time at the start |
+| `ledger.sequence` | integer | `1000` | Ledger sequence at the start |
+| `[[tokens]]` | table | | A Stellar Asset Contract. Needs no WASM |
+| `tokens.name` | name | required | Refer to it as `@name`, or use it as a call's `contract` |
+| `tokens.admin` | account name | required | Must be listed in `accounts` |
+| `tokens.mint` | table of name to integer | `{}` | Balances to mint, in the token's smallest unit |
+| `[[contracts]]` | table | | A contract deployed from WASM |
+| `contracts.name` | name | required | Refer to it as `@name` |
+| `contracts.wasm` | path | required | Relative to the scenario file |
+| `contracts.constructor` | list of arguments | `[]` | Constructor arguments |
+| `[[calls]]` | table | at least one | A call to measure, in order |
+| `calls.name` | text | required | Unique; budgets and baselines use it |
+| `calls.contract` | name | required | A contract or token |
+| `calls.function` | symbol | required | Function name |
+| `calls.args` | list of arguments | `[]` | Arguments |
+| `calls.repeat` | integer, at least 1 | `1` | Run this many times and measure the last run |
+| `calls.advance_seconds` | integer | `0` | Move the clock forward before each run (and the sequence by one ledger per five seconds) |
+| `calls.expect` | `"ok"` or `"error"` | `"ok"` | With `"error"`, the call must fail and its failure path is measured |
+
+Names are shared between accounts, tokens and contracts, so each must be unique. Calls run in order on one ledger: later calls see what earlier calls wrote. Authorization is mocked, so every `require_auth` passes.
+
+### Arguments
+
+| Form | Example |
+|---|---|
+| `u32:`, `i32:`, `u64:`, `i64:`, `u128:`, `i128:` | `i128:1_000_000` (underscores allowed) |
+| `bool:` | `bool:true` |
+| `symbol:` | `symbol:hello` (at most 32 of a-z, A-Z, 0-9, _) |
+| `string:` | `string:any text, even with: colons` |
+| `bytes:` | `bytes:0xdeadbeef` (hex, `0x` optional) |
+| `address:@name` or `@name` | `@alice` |
+| `void` | `void` |
+
+## Budget file
+
+Per-call caps, checked with `--budget`:
+
+```toml
+[calls."deposit"]
+instructions = 5_000_000
+write_bytes = 2_000
+fee = 3_000_000
+```
+
+| Metric | Measures |
+|---|---|
+| `instructions` | Modelled CPU instructions |
+| `mem_bytes` | Modelled memory |
+| `read_entries` | Entries read from disk (archived or classic entries) |
+| `write_entries` | Entries written |
+| `ledger_entries` | Footprint size: disk reads, in-memory reads and writes |
+| `read_bytes` | Bytes read from disk |
+| `write_bytes` | Bytes written |
+| `events_bytes` | Size of contract events emitted |
+| `fee` | Estimated fee in stroops |
+
+## Checks
+
+| Check | Fails when | Flag |
+|---|---|---|
+| Network limits | A metric exceeds the Mainnet per-transaction limit. A warning at `--warn-at` percent (80) | `--warn-at` |
+| Budget | A metric exceeds its cap | `--budget` |
+| Baseline | A metric grew more than `--tolerance` percent (5) over the baseline report | `--baseline`, `--tolerance` |
+| Errors | A call failed unexpectedly | `--allow-errors` turns this into a warning |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Every check passed |
+| 1 | At least one check failed |
+| 2 | The run could not complete (bad scenario, missing WASM, unreadable file) |
+
+## GitHub Action inputs
+
+| Input | Default | Meaning |
+|---|---|---|
+| `config` | `sorometer.toml` | Scenario file |
+| `baseline` | none | Baseline report; skipped if the file does not exist |
+| `budget` | none | Budget file |
+| `tolerance` | `5` | Allowed growth in percent |
+| `output` | `sorometer-report.json` | Where the JSON report is written |
+| `args` | none | Extra `sorometer run` flags |
+
+The action builds sorometer from its own checkout, runs the scenario and appends the Markdown report to the job summary.

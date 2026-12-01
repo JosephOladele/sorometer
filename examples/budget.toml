@@ -1,0 +1,11 @@
+# Per-call caps for examples/sorometer.toml. Metric names: instructions,
+# mem_bytes, read_entries, write_entries, ledger_entries, read_bytes,
+# write_bytes, events_bytes, fee.
+
+[calls."counter steady increment"]
+instructions = 2_000_000
+write_entries = 1
+
+[calls."notes put 4 KB"]
+write_bytes = 5_000
+fee = 3_000_000

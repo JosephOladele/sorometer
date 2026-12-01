@@ -1,0 +1,32 @@
+# sorometer scenario: what to deploy and which calls to measure.
+# Reference: https://github.com/sorocon-labs/sorometer/blob/main/docs/configuration.md
+
+# Accounts to generate. Refer to them in arguments as @name.
+accounts = ["alice", "bob"]
+
+# A Stellar Asset Contract, built into the host, so no WASM is needed.
+[[tokens]]
+name = "token"
+admin = "alice"
+mint = { alice = 1_000_000_000 }
+
+# Your contract. Build it first with `stellar contract build`.
+# [[contracts]]
+# name = "mine"
+# wasm = "target/wasm32v1-none/release/my_contract.wasm"
+# constructor = ["@alice"]
+
+[[calls]]
+name = "token transfer"
+contract = "token"
+function = "transfer"
+args = ["@alice", "@bob", "i128:1_000"]
+
+# [[calls]]
+# name = "my call"
+# contract = "mine"
+# function = "do_something"
+# args = ["u32:1"]
+# repeat = 3            # measure the third run, once storage exists
+# advance_seconds = 60  # move the ledger clock before each run
+# expect = "ok"         # or "error" to measure a failure path

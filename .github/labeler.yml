@@ -1,0 +1,45 @@
+# Path to module label map for actions/labeler. Mirrors the module table in
+# CONTRIBUTING.md; update both together.
+
+"module:scenario":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/sorometer-core/src/scenario.rs"
+          - "crates/sorometer-core/src/args.rs"
+
+"module:runner":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/sorometer-core/src/runner.rs"
+          - "crates/sorometer-core/src/lib.rs"
+
+"module:report":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/sorometer-report/src/model.rs"
+          - "crates/sorometer-report/src/render.rs"
+
+"module:budget":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/sorometer-report/src/budget.rs"
+
+"module:cli":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/sorometer-cli/**"
+
+"module:action":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "action.yml"
+
+"module:devx":
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - "docs/**"
+          - "examples/**"
+          - "book.toml"
+          - "CONTRIBUTING.md"
+          - "ISSUES.md"

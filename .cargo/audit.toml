@@ -1,0 +1,14 @@
+# Advisories cargo audit should not fail on, each with the reason.
+# Revisit when soroban-sdk moves to the patched versions.
+[advisories]
+ignore = [
+    # crypto-bigint 0.5 timing variability; patched in 0.7, which the
+    # p256/k256 releases soroban-env-host depends on have not adopted yet.
+    # Only the native host links it (tests, bench); contract WASM does not.
+    "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.x AVX-512 scalar multiplication bug; patched only in
+    # 5.1. Reached through ed25519-dalek in soroban-env-host's native host.
+    # sorometer only links them through the soroban-sdk testutils host; move to a
+    # patched release once soroban-sdk adopts one.
+    "RUSTSEC-2026-0620",
+]

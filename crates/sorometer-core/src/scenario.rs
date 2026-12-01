@@ -1,0 +1,356 @@
+//! The scenario file, `sorometer.toml` by default.
+
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+use thiserror::Error;
+
+use crate::args::{is_symbol, parse_arg, Arg, ArgError};
+
+// === Types
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    #[serde(default)]
+    pub ledger: LedgerSpec,
+    /// Accounts to generate, referred to as `@name` in arguments.
+    #[serde(default)]
+    pub accounts: Vec<String>,
+    /// Stellar Asset Contracts to deploy, referred to as `@name`.
+    #[serde(default)]
+    pub tokens: Vec<TokenSpec>,
+    #[serde(default)]
+    pub contracts: Vec<ContractSpec>,
+    pub calls: Vec<Call>,
+    /// Directory the scenario was loaded from; WASM paths are relative to it.
+    #[serde(skip)]
+    pub root: PathBuf,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LedgerSpec {
+    #[serde(default = "LedgerSpec::default_timestamp")]
+    pub timestamp: u64,
+    #[serde(default = "LedgerSpec::default_sequence")]
+    pub sequence: u32,
+}
+
+impl LedgerSpec {
+    fn default_timestamp() -> u64 {
+        1_700_000_000
+    }
+    fn default_sequence() -> u32 {
+        1_000
+    }
+}
+
+impl Default for LedgerSpec {
+    fn default() -> Self {
+        LedgerSpec {
+            timestamp: Self::default_timestamp(),
+            sequence: Self::default_sequence(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenSpec {
+    pub name: String,
+    /// Account that administers the token; must be listed in `accounts`.
+    pub admin: String,
+    /// Balances to mint, by account name, in the token's smallest unit.
+    #[serde(default)]
+    pub mint: BTreeMap<String, i64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContractSpec {
+    pub name: String,
+    /// Path to the contract WASM, relative to the scenario file.
+    pub wasm: PathBuf,
+    /// Constructor arguments, in the same `type:value` form as call arguments.
+    #[serde(default)]
+    pub constructor: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Expect {
+    #[default]
+    Ok,
+    /// The call is expected to fail; its failure path is what gets measured.
+    Error,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Call {
+    /// Unique name; budgets and baselines refer to the call by it.
+    pub name: String,
+    pub contract: String,
+    pub function: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Run the call this many times and measure the last run, so storage is
+    /// in its steady state.
+    #[serde(default = "Call::default_repeat")]
+    pub repeat: u32,
+    /// Seconds to move the ledger clock forward before each run.
+    #[serde(default)]
+    pub advance_seconds: u64,
+    #[serde(default)]
+    pub expect: Expect,
+}
+
+impl Call {
+    fn default_repeat() -> u32 {
+        1
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum ScenarioError {
+    #[error("can't read {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: Box<toml::de::Error>,
+    },
+    #[error("the name `{0}` is used twice; accounts, tokens, contracts and calls each need unique names")]
+    DuplicateName(String),
+    #[error("{context} refers to `{name}`, which is not defined in the scenario")]
+    UnknownName { context: String, name: String },
+    #[error("{context}: {source}")]
+    Arg { context: String, source: ArgError },
+    #[error("call `{call}`: `{function}` is not a valid function name")]
+    InvalidFunction { call: String, function: String },
+    #[error("call `{0}`: repeat must be at least 1")]
+    ZeroRepeat(String),
+    #[error("the scenario has no calls")]
+    NoCalls,
+}
+
+// === Loading
+
+impl Scenario {
+    pub fn load(path: &Path) -> Result<Scenario, ScenarioError> {
+        let text = fs::read_to_string(path).map_err(|source| ScenarioError::Read {
+            path: path.into(),
+            source,
+        })?;
+        let mut scenario = Scenario::parse(&text).map_err(|e| match e {
+            ScenarioError::Parse { source, .. } => ScenarioError::Parse {
+                path: path.into(),
+                source,
+            },
+            other => other,
+        })?;
+        scenario.root = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        Ok(scenario)
+    }
+
+    /// Parses and validates a scenario. WASM paths are resolved later, against
+    /// `root`.
+    pub fn parse(text: &str) -> Result<Scenario, ScenarioError> {
+        let scenario: Scenario = toml::from_str(text).map_err(|source| ScenarioError::Parse {
+            path: PathBuf::new(),
+            source: Box::new(source),
+        })?;
+        scenario.validate()?;
+        Ok(scenario)
+    }
+
+    pub fn wasm_path(&self, contract: &ContractSpec) -> PathBuf {
+        self.root.join(&contract.wasm)
+    }
+
+    fn validate(&self) -> Result<(), ScenarioError> {
+        if self.calls.is_empty() {
+            return Err(ScenarioError::NoCalls);
+        }
+        let mut addresses = HashSet::new();
+        let names = self
+            .accounts
+            .iter()
+            .chain(self.tokens.iter().map(|t| &t.name))
+            .chain(self.contracts.iter().map(|c| &c.name));
+        for name in names {
+            if !addresses.insert(name.as_str()) {
+                return Err(ScenarioError::DuplicateName(name.clone()));
+            }
+        }
+        let accounts: HashSet<_> = self.accounts.iter().map(String::as_str).collect();
+        let unknown = |context: String, name: &str| ScenarioError::UnknownName {
+            context,
+            name: name.into(),
+        };
+        for token in &self.tokens {
+            if !accounts.contains(token.admin.as_str()) {
+                return Err(unknown(
+                    format!("token `{}` admin", token.name),
+                    &token.admin,
+                ));
+            }
+            for holder in token.mint.keys() {
+                if !addresses.contains(holder.as_str()) {
+                    return Err(unknown(format!("token `{}` mint", token.name), holder));
+                }
+            }
+        }
+        let check_args = |context: String, args: &[String]| -> Result<(), ScenarioError> {
+            for text in args {
+                let arg: Arg = parse_arg(text).map_err(|source| ScenarioError::Arg {
+                    context: context.clone(),
+                    source,
+                })?;
+                if let Some(name) = arg.name() {
+                    if !addresses.contains(name) {
+                        return Err(unknown(context.clone(), name));
+                    }
+                }
+            }
+            Ok(())
+        };
+        for contract in &self.contracts {
+            check_args(
+                format!("contract `{}` constructor", contract.name),
+                &contract.constructor,
+            )?;
+        }
+        let contracts: HashSet<_> = self
+            .contracts
+            .iter()
+            .map(|c| c.name.as_str())
+            .chain(self.tokens.iter().map(|t| t.name.as_str()))
+            .collect();
+        let mut calls = HashSet::new();
+        for call in &self.calls {
+            if !calls.insert(call.name.as_str()) {
+                return Err(ScenarioError::DuplicateName(call.name.clone()));
+            }
+            if !contracts.contains(call.contract.as_str()) {
+                return Err(unknown(format!("call `{}`", call.name), &call.contract));
+            }
+            if !is_symbol(&call.function) || call.function.is_empty() {
+                return Err(ScenarioError::InvalidFunction {
+                    call: call.name.clone(),
+                    function: call.function.clone(),
+                });
+            }
+            if call.repeat == 0 {
+                return Err(ScenarioError::ZeroRepeat(call.name.clone()));
+            }
+            check_args(format!("call `{}`", call.name), &call.args)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = r#"
+accounts = ["alice", "bob"]
+
+[[tokens]]
+name = "usdc"
+admin = "alice"
+mint = { bob = 1_000 }
+
+[[contracts]]
+name = "counter"
+wasm = "counter.wasm"
+
+[[calls]]
+name = "increment"
+contract = "counter"
+function = "increment"
+args = ["u32:1"]
+repeat = 3
+
+[[calls]]
+name = "transfer"
+contract = "usdc"
+function = "transfer"
+args = ["@bob", "@alice", "i128:10"]
+"#;
+
+    #[test]
+    fn parses_a_full_scenario() {
+        let s = Scenario::parse(GOOD).unwrap();
+        assert_eq!(s.accounts, ["alice", "bob"]);
+        assert_eq!(s.tokens[0].mint["bob"], 1_000);
+        assert_eq!(s.calls[0].repeat, 3);
+        assert_eq!(s.calls[1].repeat, 1);
+        assert_eq!(s.calls[1].expect, Expect::Ok);
+        assert_eq!(s.ledger.timestamp, 1_700_000_000);
+    }
+
+    fn err(text: &str) -> String {
+        Scenario::parse(text).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn rejects_unknown_fields() {
+        let e = err("[[calls]]\nname = \"a\"\ncontract = \"c\"\nfunction = \"f\"\nrepet = 2\n");
+        assert!(e.contains("unknown field `repet`"), "{e}");
+    }
+
+    #[test]
+    fn rejects_duplicate_names() {
+        assert!(err(&GOOD.replace("\"bob\"]", "\"alice\"]")).contains("`alice` is used twice"));
+        let twice = format!(
+            "{GOOD}\n[[calls]]\nname = \"increment\"\ncontract = \"counter\"\nfunction = \"get\"\n"
+        );
+        assert!(err(&twice).contains("`increment` is used twice"));
+    }
+
+    #[test]
+    fn rejects_unknown_references() {
+        assert!(
+            err(&GOOD.replace("contract = \"counter\"", "contract = \"nope\"")).contains("`nope`")
+        );
+        assert!(err(&GOOD.replace("\"@alice\"", "\"@carol\"")).contains("`carol`"));
+        assert!(err(&GOOD.replace("admin = \"alice\"", "admin = \"zed\"")).contains("`zed`"));
+    }
+
+    #[test]
+    fn rejects_bad_arguments_and_functions() {
+        assert!(err(&GOOD.replace("u32:1", "u32:x")).contains("call `increment`"));
+        assert!(
+            err(&GOOD.replace("function = \"increment\"", "function = \"in-crement\""))
+                .contains("not a valid function name")
+        );
+        assert!(
+            err(&GOOD.replace("repeat = 3", "repeat = 0")).contains("repeat must be at least 1")
+        );
+    }
+
+    #[test]
+    fn requires_calls() {
+        assert!(err("accounts = []\ncalls = []\n").contains("no calls"));
+    }
+
+    #[test]
+    fn resolves_wasm_relative_to_the_file() {
+        let mut s = Scenario::parse(GOOD).unwrap();
+        s.root = PathBuf::from("bench");
+        assert_eq!(
+            s.wasm_path(&s.contracts[0]),
+            PathBuf::from("bench").join("counter.wasm")
+        );
+    }
+}

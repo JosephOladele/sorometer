@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in sorometer behaves differently from what the docs say
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Security problems go to a private advisory instead (see SECURITY.md).
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      description: Which part of sorometer is affected? The matching module label is added automatically.
+      options:
+        - module:scenario
+        - module:runner
+        - module:report
+        - module:budget
+        - module:cli
+        - module:action
+        - module:devx
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you saw, including the full output of sorometer.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Scenario file (paste the smallest one that shows the problem)
+        2. Run `sorometer run -c sorometer.toml`
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - sorometer version or commit:
+        - soroban-sdk version your contract uses:
+        - stellar-cli version:
+        - OS:
+    validations:
+      required: false

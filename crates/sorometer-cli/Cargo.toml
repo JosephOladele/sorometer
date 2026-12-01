@@ -1,0 +1,17 @@
+[package]
+name = "sorometer-cli"
+description = "Measure what Soroban contract calls cost and fail CI when they grow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "sorometer"
+path = "src/main.rs"
+
+[dependencies]
+sorometer-core.workspace = true
+sorometer-report.workspace = true
+clap.workspace = true
+serde_json.workspace = true

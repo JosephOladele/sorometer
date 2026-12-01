@@ -1,0 +1,168 @@
+//! `sorometer`: measure what Soroban contract calls cost, compare against a
+//! baseline or budget, and exit non-zero when something grew too much.
+
+use std::{fs, path::PathBuf, process::ExitCode};
+
+use clap::{Parser, Subcommand};
+use sorometer_core::Scenario;
+use sorometer_report::{check, render, Budget, CheckOptions, FindingKind, Format, Report};
+
+const STARTER: &str = include_str!("starter.toml");
+
+#[derive(Parser)]
+#[command(name = "sorometer", version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(clap::Args)]
+struct CheckArgs {
+    /// Fail when a metric grows more than this many percent over the baseline.
+    #[arg(long, default_value_t = 5)]
+    tolerance: u32,
+    /// Warn when a call uses at least this share of a network limit, in percent.
+    #[arg(long, default_value_t = 80)]
+    warn_at: u32,
+    /// Output format: table, markdown or json.
+    #[arg(long, default_value = "table")]
+    format: String,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run a scenario and report what each call costs.
+    Run {
+        /// Scenario file.
+        #[arg(short, long, default_value = "sorometer.toml")]
+        config: PathBuf,
+        /// Also write the report as JSON to this file (use it as a baseline later).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// A previous JSON report to compare with.
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+        /// A TOML file of per-call caps.
+        #[arg(long)]
+        budget: Option<PathBuf>,
+        /// Report failing calls without failing the run.
+        #[arg(long)]
+        allow_errors: bool,
+        #[command(flatten)]
+        check: CheckArgs,
+    },
+    /// Compare two JSON reports, for example main against a pull request.
+    Compare {
+        baseline: PathBuf,
+        current: PathBuf,
+        #[command(flatten)]
+        check: CheckArgs,
+    },
+    /// Write a starter sorometer.toml.
+    Init {
+        #[arg(default_value = "sorometer.toml")]
+        path: PathBuf,
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+/// Exit codes: 0 clean, 1 a check failed, 2 the run itself failed.
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn read_report(path: &PathBuf) -> Result<Report, String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    serde_json::from_str(&text)
+        .map_err(|e| format!("{} is not a sorometer report: {e}", path.display()))
+}
+
+fn format_of(name: &str) -> Result<Format, String> {
+    Format::from_name(name)
+        .ok_or_else(|| format!("unknown format `{name}` (table, markdown or json)"))
+}
+
+fn report_and_check(report: &Report, options: &CheckOptions, format: Format) -> bool {
+    let findings = check(report, options);
+    println!("{}", render(report, &findings, format));
+    !findings.iter().any(|f| f.kind == FindingKind::Failure)
+}
+
+fn run(cli: Cli) -> Result<bool, String> {
+    match cli.command {
+        Command::Run {
+            config,
+            output,
+            baseline,
+            budget,
+            allow_errors,
+            check,
+        } => {
+            let format = format_of(&check.format)?;
+            let scenario = Scenario::load(&config).map_err(|e| e.to_string())?;
+            let report = sorometer_core::run(&scenario).map_err(|e| e.to_string())?;
+            if let Some(path) = &output {
+                let json = serde_json::to_string_pretty(&report).expect("reports always serialize");
+                fs::write(path, json + "\n")
+                    .map_err(|e| format!("can't write {}: {e}", path.display()))?;
+            }
+            let baseline = baseline.as_ref().map(read_report).transpose()?;
+            let budget = budget
+                .map(|p| {
+                    fs::read_to_string(&p)
+                        .map_err(|e| format!("can't read {}: {e}", p.display()))
+                        .and_then(|t| Budget::parse(&t).map_err(|e| e.to_string()))
+                })
+                .transpose()?;
+            let options = CheckOptions {
+                budget: budget.as_ref(),
+                baseline: baseline.as_ref(),
+                tolerance_pct: check.tolerance,
+                warn_at_pct: check.warn_at,
+                fail_on_error: !allow_errors,
+            };
+            Ok(report_and_check(&report, &options, format))
+        }
+        Command::Compare {
+            baseline,
+            current,
+            check,
+        } => {
+            let format = format_of(&check.format)?;
+            let baseline = read_report(&baseline)?;
+            let current = read_report(&current)?;
+            let options = CheckOptions {
+                baseline: Some(&baseline),
+                tolerance_pct: check.tolerance,
+                warn_at_pct: check.warn_at,
+                ..Default::default()
+            };
+            Ok(report_and_check(&current, &options, format))
+        }
+        Command::Init { path, force } => {
+            if path.exists() && !force {
+                return Err(format!(
+                    "{} already exists; pass --force to overwrite it",
+                    path.display()
+                ));
+            }
+            fs::write(&path, STARTER)
+                .map_err(|e| format!("can't write {}: {e}", path.display()))?;
+            println!(
+                "Wrote {}. Point `wasm` at your contract and run `sorometer run`.",
+                path.display()
+            );
+            Ok(true)
+        }
+    }
+}
