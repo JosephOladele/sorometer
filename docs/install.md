@@ -11,6 +11,28 @@ sorometer itself never talks to a network.
 
 ## Install the CLI
 
+### Download a release
+
+Each [GitHub release](https://github.com/sorocon-labs/sorometer/releases) has an archive for every platform below and a `SHA256SUMS` file covering them:
+
+| Platform | Archive |
+|---|---|
+| Linux x86_64 | `sorometer-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `sorometer-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS, Apple silicon | `sorometer-<version>-aarch64-apple-darwin.tar.gz` |
+| macOS, Intel | `sorometer-<version>-x86_64-apple-darwin.tar.gz` |
+| Windows x86_64 | `sorometer-<version>-x86_64-pc-windows-msvc.zip` |
+
+```bash
+grep x86_64-unknown-linux-gnu SHA256SUMS | sha256sum --check
+tar -xzf sorometer-<version>-x86_64-unknown-linux-gnu.tar.gz
+./sorometer-<version>-x86_64-unknown-linux-gnu/sorometer --version
+```
+
+Put the `sorometer` binary on your `PATH`. On macOS, check with `shasum -a 256 --check` instead of `sha256sum --check`.
+
+### Build from source
+
 ```bash
 cargo install --locked --git https://github.com/sorocon-labs/sorometer sorometer-cli
 sorometer --version
