@@ -4,18 +4,18 @@
 
 [![CI](https://github.com/sorocon-labs/sorometer/actions/workflows/ci.yml/badge.svg)](https://github.com/sorocon-labs/sorometer/actions/workflows/ci.yml)
 [![Security](https://github.com/sorocon-labs/sorometer/actions/workflows/security.yml/badge.svg)](https://github.com/sorocon-labs/sorometer/actions/workflows/security.yml)
-![soroban-sdk](https://img.shields.io/badge/soroban--sdk-29.0.1-blue)
+![soroban-sdk](https://img.shields.io/badge/soroban--sdk-30.0.0-blue)
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)
 
 ```text
 $ sorometer run -c examples/sorometer.toml --budget examples/budget.toml
 Call                      CPU instructions          Memory  Entries  Write bytes  Event bytes  Fee (stroops)
-counter first increment       230,955 (0%)  1,131,155 (2%)   3 (0%)     132 (0%)       0 (0%)          7,986
-counter steady increment      234,250 (0%)  1,131,669 (2%)   3 (0%)     132 (0%)       0 (0%)          4,340
-notes put 16 bytes            320,651 (0%)  1,209,836 (2%)   7 (1%)     220 (0%)     172 (1%)      2,211,976
-notes put 4 KB                324,009 (0%)  1,214,596 (2%)   7 (1%)   4,300 (3%)     172 (1%)      2,376,611
-notes get 4 KB                293,548 (0%)  1,207,809 (2%)   3 (0%)       0 (0%)       0 (0%)            206
-notes get missing             288,007 (0%)  1,204,525 (2%)   3 (0%)       0 (0%)       0 (0%)            202
+counter first increment       226,286 (0%)  1,130,869 (2%)   3 (0%)     132 (0%)       0 (0%)          7,983
+counter steady increment      229,581 (0%)  1,131,383 (2%)   3 (0%)     132 (0%)       0 (0%)          4,337
+notes put 16 bytes            315,680 (0%)  1,209,574 (2%)   7 (1%)     220 (0%)     172 (1%)      2,211,972
+notes put 4 KB                319,326 (0%)  1,214,334 (2%)   7 (1%)   4,300 (3%)     172 (1%)      2,376,608
+notes get 4 KB                288,865 (0%)  1,207,547 (2%)   3 (0%)       0 (0%)       0 (0%)            203
+notes get missing             283,324 (0%)  1,204,263 (2%)   3 (0%)       0 (0%)       0 (0%)            199
 xlm transfer                  170,303 (0%)     28,910 (0%)   9 (2%)     520 (0%)     236 (1%)      3,332,262
 
 Percentages are of the per-transaction limit (Stellar Mainnet snapshot in soroban-sdk).
@@ -80,7 +80,7 @@ Arguments are `type:value` strings (`u32:1`, `i128:-5`, `symbol:abc`, `string:hi
 ## In CI
 
 ```yaml
-- uses: stellar/stellar-cli@v28.1.0
+- uses: stellar/stellar-cli@v30.0.1
 - run: stellar contract build
 - uses: sorocon-labs/sorometer@main
   with:
