@@ -39,7 +39,7 @@ jobs:
           workspaces: |
             .
             examples
-      - uses: stellar/stellar-cli@v28.1.0
+      - uses: stellar/stellar-cli@v30.0.1
       - name: Test and build the examples
         working-directory: examples
         run: |
