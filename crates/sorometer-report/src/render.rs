@@ -144,6 +144,11 @@ fn table(report: &Report) -> String {
     out.join("\n")
 }
 
+/// Keeps a value inside one Markdown table cell.
+fn markdown_cell(text: &str) -> String {
+    text.replace('|', "\\|").replace('\n', " ")
+}
+
 fn markdown(report: &Report) -> String {
     let headers = headers();
     let mut out = vec![
@@ -151,7 +156,8 @@ fn markdown(report: &Report) -> String {
         format!("|{}", "---|".repeat(headers.len())),
     ];
     for row in rows(report) {
-        out.push(format!("| {} |", row.join(" | ").replace('\n', " ")));
+        let cells: Vec<String> = row.iter().map(|c| markdown_cell(c)).collect();
+        out.push(format!("| {} |", cells.join(" | ")));
     }
     let failed = errors(report);
     if !failed.is_empty() {
@@ -224,6 +230,14 @@ mod tests {
         assert!(lines[1].starts_with("|---|"));
         assert!(lines[2].starts_with("| a |"));
         assert!(lines[3].starts_with("| b |"));
+    }
+
+    #[test]
+    fn markdown_escapes_pipes() {
+        let r = report(vec![measurement("put | 4 KB", 1, 1)]);
+        let out = render(&r, &[], Format::Markdown);
+        assert!(out.contains("| put \\| 4 KB |"), "{out}");
+        assert_eq!(markdown_cell("a\nb"), "a b");
     }
 
     #[test]

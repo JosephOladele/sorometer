@@ -5,6 +5,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Fixed
+- Markdown output escapes `|` in call names and error messages, so they stay in one cell.
 - Failed calls no longer widen the table's columns: their cells show `-` and the errors are listed under the table.
 
 ## [0.1.0] - 2026-12-02
