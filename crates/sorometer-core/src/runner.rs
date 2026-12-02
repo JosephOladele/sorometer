@@ -37,6 +37,8 @@ pub enum RunError {
     Mint { token: String, message: String },
     #[error("{0}")]
     Arg(#[from] ArgError),
+    #[error("call `{0}`: advance_seconds moves the ledger clock or sequence past its maximum")]
+    ClockOverflow(String),
 }
 
 /// The per-transaction Mainnet limits that ship with soroban-sdk.
@@ -146,10 +148,18 @@ fn measure(
     let mut failure = None;
     for _ in 0..call.repeat {
         if call.advance_seconds > 0 {
+            let ledger = env.ledger().get();
+            // Ledgers close about every five seconds.
+            let ledgers = u32::try_from((call.advance_seconds / 5).max(1)).ok();
+            let (Some(timestamp), Some(sequence)) = (
+                ledger.timestamp.checked_add(call.advance_seconds),
+                ledgers.and_then(|n| ledger.sequence_number.checked_add(n)),
+            ) else {
+                return Err(RunError::ClockOverflow(call.name.clone()));
+            };
             env.ledger().with_mut(|l| {
-                l.timestamp += call.advance_seconds;
-                // Ledgers close about every five seconds.
-                l.sequence_number += (call.advance_seconds / 5).max(1) as u32;
+                l.timestamp = timestamp;
+                l.sequence_number = sequence;
             });
         }
         let result = catch_unwind(AssertUnwindSafe(|| {
@@ -300,6 +310,36 @@ args = ["@bob", "@alice", "i128:1"]
             report.measurements[0].outcome,
             Outcome::Error { .. }
         ));
+    }
+
+    #[test]
+    fn clock_overflow_is_an_error_not_a_panic() {
+        let scenario = |advance: u64, repeat: u32| {
+            Scenario::parse(&format!(
+                r#"
+accounts = ["alice"]
+
+[[tokens]]
+name = "usdc"
+admin = "alice"
+
+[[calls]]
+name = "late"
+contract = "usdc"
+function = "decimals"
+advance_seconds = {advance}
+repeat = {repeat}
+"#
+            ))
+            .unwrap()
+        };
+        for s in [scenario(u64::MAX, 1), scenario(u64::MAX / 2, 3)] {
+            let err = run(&s).unwrap_err().to_string();
+            assert!(err.contains("call `late`: advance_seconds"), "{err}");
+        }
+        // A large but representable step still runs.
+        let ok = run(&scenario(86_400 * 365, 2)).unwrap();
+        assert_eq!(ok.measurements[0].outcome, Outcome::Ok);
     }
 
     #[test]
