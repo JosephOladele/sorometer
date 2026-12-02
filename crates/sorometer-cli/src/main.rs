@@ -21,8 +21,8 @@ struct CheckArgs {
     /// Fail when a metric grows more than this many percent over the baseline.
     #[arg(long, default_value_t = 5)]
     tolerance: u32,
-    /// Warn when a call uses at least this share of a network limit, in percent.
-    #[arg(long, default_value_t = 80)]
+    /// Warn when a call uses at least this share of a network limit, in percent (1-100).
+    #[arg(long, default_value_t = 80, value_parser = clap::value_parser!(u32).range(1..=100))]
     warn_at: u32,
     /// Output format: table, markdown or json.
     #[arg(long, default_value = "table")]
