@@ -93,3 +93,31 @@ fn init_refuses_to_overwrite() {
     assert_eq!(again.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&again.stderr).contains("--force"));
 }
+
+#[test]
+fn warn_at_outside_1_to_100_exits_2() {
+    let dir = scratch("warn-at");
+    let config = dir.join("sorometer.toml");
+    fs::write(&config, TRANSFER).unwrap();
+    for bad in ["0", "101"] {
+        let out = bin()
+            .args(["run", "-c"])
+            .arg(&config)
+            .args(["--warn-at", bad])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "--warn-at {bad}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("1..=100"),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let ok = bin()
+        .args(["run", "-c"])
+        .arg(&config)
+        .args(["--warn-at", "100"])
+        .status()
+        .unwrap();
+    assert!(ok.success());
+}
