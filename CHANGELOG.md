@@ -4,6 +4,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Changed
+- Baseline checks warn about calls that are new or no longer run, so a renamed call cannot silently drop out of regression checking.
+
 ### Fixed
 - Markdown output escapes `|` in call names and error messages, so they stay in one cell.
 - Failed calls no longer widen the table's columns: their cells show `-` and the errors are listed under the table.
