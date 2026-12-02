@@ -42,6 +42,8 @@ sorometer run -o base.json                  # save a baseline
 sorometer run --baseline base.json          # fail if anything grew more than 5%
 ```
 
+Or skip the build: each [release](https://github.com/sorocon-labs/sorometer/releases) has a prebuilt `sorometer` for Linux (x86_64, arm64), macOS (Apple silicon, Intel) and Windows (x86_64), with a `SHA256SUMS` file. See [Install](docs/install.md#download-a-release).
+
 Try it on this repository's examples (needs the Stellar CLI):
 
 ```bash
