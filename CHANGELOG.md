@@ -9,6 +9,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Fixed
 - `advance_seconds` values that would push the ledger clock or sequence past their maximum stop the run with an error naming the call, instead of panicking or wrapping around.
+- `--warn-at` only accepts 1 to 100; `0` used to warn on every metric and values over 100 never warned.
 - Markdown output escapes `|` in call names and error messages, so they stay in one cell.
 - Failed calls no longer widen the table's columns: their cells show `-` and the errors are listed under the table.
 
