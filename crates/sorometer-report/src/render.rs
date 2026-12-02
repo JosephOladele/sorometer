@@ -80,12 +80,24 @@ fn rows(report: &Report) -> Vec<Vec<String>> {
                 Outcome::Ok => {
                     row.extend(COLUMNS.iter().map(|&c| cell(report, c, c.value(m))));
                 }
-                Outcome::Error { message } => {
-                    row.push(format!("error: {message}"));
-                    row.extend(std::iter::repeat_n(String::new(), COLUMNS.len() - 1));
+                // The message goes under the table, so a long error does not
+                // widen every column.
+                Outcome::Error { .. } => {
+                    row.extend(std::iter::repeat_n("-".to_string(), COLUMNS.len()));
                 }
             }
             row
+        })
+        .collect()
+}
+
+fn errors(report: &Report) -> Vec<String> {
+    report
+        .measurements
+        .iter()
+        .filter_map(|m| match &m.outcome {
+            Outcome::Error { message } => Some(format!("`{}` failed: {message}", m.name)),
+            Outcome::Ok => None,
         })
         .collect()
 }
@@ -123,6 +135,7 @@ fn table(report: &Report) -> String {
     };
     let mut out = vec![line(&headers)];
     out.extend(rows.iter().map(|r| line(r)));
+    out.extend(errors(report));
     out.push(String::new());
     out.push(format!(
         "Percentages are of the per-transaction limit ({}).",
@@ -139,6 +152,11 @@ fn markdown(report: &Report) -> String {
     ];
     for row in rows(report) {
         out.push(format!("| {} |", row.join(" | ").replace('\n', " ")));
+    }
+    let failed = errors(report);
+    if !failed.is_empty() {
+        out.push(String::new());
+        out.extend(failed);
     }
     out.push(String::new());
     out.push(format!(
@@ -209,13 +227,32 @@ mod tests {
     }
 
     #[test]
-    fn errors_are_shown_in_place_of_numbers() {
+    fn errors_are_listed_under_the_table() {
         let mut m = measurement("boom", 1, 1);
         m.outcome = Outcome::Error {
-            message: "Error(Contract, #1)".into(),
+            message: "Error(Contract, #1) with a long explanation".into(),
         };
-        let out = render(&report(vec![m]), &[], Format::Table);
-        assert!(out.contains("error: Error(Contract, #1)"), "{out}");
+        let r = report(vec![measurement("fine", 40_000_000, 5_000), m]);
+        let out = render(&r, &[], Format::Table);
+        assert!(out.contains("`boom` failed: Error(Contract, #1)"), "{out}");
+
+        // The error did not widen any column: rows are no wider than the header.
+        let lines: Vec<_> = out.lines().collect();
+        let boom = lines.iter().find(|l| l.starts_with("boom")).unwrap();
+        assert!(boom.ends_with('-'), "{out}");
+        assert!(boom.len() <= lines[0].len(), "{out}");
+        assert!(lines[1].len() <= lines[0].len(), "{out}");
+    }
+
+    #[test]
+    fn markdown_lists_errors_under_the_table() {
+        let mut m = measurement("boom", 1, 1);
+        m.outcome = Outcome::Error {
+            message: "trap".into(),
+        };
+        let out = render(&report(vec![m]), &[], Format::Markdown);
+        assert!(out.contains("| boom | - | - |"), "{out}");
+        assert!(out.contains("`boom` failed: trap"), "{out}");
     }
 
     #[test]

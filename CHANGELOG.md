@@ -7,6 +7,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ### Changed
 - Baseline checks warn about calls that are new or no longer run, so a renamed call cannot silently drop out of regression checking.
 
+### Fixed
+- Failed calls no longer widen the table's columns: their cells show `-` and the errors are listed under the table.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
