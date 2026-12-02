@@ -142,6 +142,7 @@ Scenario keys, budget metrics and action inputs: [docs/configuration.md](docs/co
 
 - [Install](docs/install.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md)
 - Modules: [scenario](docs/modules/scenario.md), [runner](docs/modules/runner.md), [report](docs/modules/report.md), [budget](docs/modules/budget.md), [cli](docs/modules/cli.md), [action](docs/modules/action.md), [devx](docs/modules/devx.md)
+- Design: [architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
 
 ## Limitations
 
