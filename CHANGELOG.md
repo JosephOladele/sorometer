@@ -4,6 +4,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Changed
+- Baseline checks warn about calls that are new or no longer run, so a renamed call cannot silently drop out of regression checking.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added

@@ -161,8 +161,25 @@ pub fn check(report: &Report, options: &CheckOptions) -> Vec<Finding> {
         }
     }
     if let Some(baseline) = options.baseline {
+        // A renamed call would otherwise drop out of regression checking
+        // without anyone noticing.
+        for before in &baseline.measurements {
+            if report.get(&before.name).is_none() {
+                out.push(finding(
+                    FindingKind::Warning,
+                    format!("`{}` is in the baseline but was not run", before.name),
+                ));
+            }
+        }
         for m in &report.measurements {
             let Some(before) = baseline.get(&m.name) else {
+                out.push(finding(
+                    FindingKind::Warning,
+                    format!(
+                        "`{}` is new: the baseline has nothing to compare it with",
+                        m.name
+                    ),
+                ));
                 continue;
             };
             if m.outcome != Outcome::Ok || before.outcome != Outcome::Ok {
@@ -273,6 +290,31 @@ mod tests {
         let f = check(&beyond, &opts);
         assert_eq!(failures(&f), 1);
         assert!(f[0].message.contains("+10%"), "{f:?}");
+    }
+
+    #[test]
+    fn added_and_removed_calls_warn() {
+        let base = report(vec![
+            measurement("old", 1_000, 10),
+            measurement("kept", 1_000, 10),
+        ]);
+        let now = report(vec![
+            measurement("kept", 1_000, 10),
+            measurement("new", 1_000, 10),
+        ]);
+        let f = check(
+            &now,
+            &CheckOptions {
+                baseline: Some(&base),
+                ..Default::default()
+            },
+        );
+        assert_eq!(f.len(), 2, "{f:?}");
+        assert!(f.iter().all(|f| f.kind == FindingKind::Warning));
+        assert!(f.iter().any(|f| f
+            .message
+            .contains("`old` is in the baseline but was not run")));
+        assert!(f.iter().any(|f| f.message.contains("`new` is new")));
     }
 
     #[test]
