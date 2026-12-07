@@ -120,6 +120,36 @@ fn baseline_from_a_newer_sorometer_exits_2() {
 }
 
 #[test]
+fn compare_shows_each_call_against_the_baseline() {
+    let dir = scratch("compare");
+    let (base_config, pr_config) = (dir.join("base.toml"), dir.join("pr.toml"));
+    let (base, pr) = (dir.join("base.json"), dir.join("pr.json"));
+    fs::write(&base_config, TRANSFER).unwrap();
+    let balance = "\n[[calls]]\nname = \"balance\"\ncontract = \"usdc\"\nfunction = \"balance\"\nargs = [\"@bob\"]\n";
+    fs::write(&pr_config, format!("{TRANSFER}{balance}")).unwrap();
+    for (config, report) in [(&base_config, &base), (&pr_config, &pr)] {
+        assert!(bin()
+            .args(["run", "-c"])
+            .arg(config)
+            .arg("-o")
+            .arg(report)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    let out = bin().arg("compare").arg(&base).arg(&pr).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}");
+    assert!(stdout.contains("balance (new)"), "{stdout}");
+    assert!(
+        stdout.contains("0 changed, 1 unchanged, 1 new, 0 removed"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("`balance` is new"), "{stdout}");
+}
+
+#[test]
 fn init_refuses_to_overwrite() {
     let dir = scratch("init");
     let config = dir.join("sorometer.toml");

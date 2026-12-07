@@ -1,5 +1,5 @@
 use crate::budget::{Finding, FindingKind};
-use crate::model::{Metric, Outcome, Report};
+use crate::model::{Metric, Outcome, Report, METRICS};
 
 /// Output formats for `sorometer run` and `sorometer compare`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,11 +108,11 @@ fn headers() -> Vec<String> {
     h
 }
 
-fn table(report: &Report) -> String {
-    let headers = headers();
-    let rows = rows(report);
+/// Lines of a plain-text table: the first column left-aligned, the rest
+/// right-aligned, each as wide as its widest cell.
+fn aligned(headers: &[String], rows: &[Vec<String>]) -> Vec<String> {
     let mut widths: Vec<usize> = headers.iter().map(|h| h.len()).collect();
-    for row in &rows {
+    for row in rows {
         for (i, c) in row.iter().enumerate() {
             widths[i] = widths[i].max(c.len());
         }
@@ -133,8 +133,26 @@ fn table(report: &Report) -> String {
             .trim_end()
             .to_string()
     };
-    let mut out = vec![line(&headers)];
+    let mut out = vec![line(headers)];
     out.extend(rows.iter().map(|r| line(r)));
+    out
+}
+
+/// Lines of a Markdown table.
+fn markdown_table(headers: &[String], rows: &[Vec<String>]) -> Vec<String> {
+    let mut out = vec![
+        format!("| {} |", headers.join(" | ")),
+        format!("|{}", "---|".repeat(headers.len())),
+    ];
+    for row in rows {
+        let cells: Vec<String> = row.iter().map(|c| markdown_cell(c)).collect();
+        out.push(format!("| {} |", cells.join(" | ")));
+    }
+    out
+}
+
+fn table(report: &Report) -> String {
+    let mut out = aligned(&headers(), &rows(report));
     out.extend(errors(report));
     out.push(String::new());
     out.push(format!(
@@ -150,15 +168,7 @@ fn markdown_cell(text: &str) -> String {
 }
 
 fn markdown(report: &Report) -> String {
-    let headers = headers();
-    let mut out = vec![
-        format!("| {} |", headers.join(" | ")),
-        format!("|{}", "---|".repeat(headers.len())),
-    ];
-    for row in rows(report) {
-        let cells: Vec<String> = row.iter().map(|c| markdown_cell(c)).collect();
-        out.push(format!("| {} |", cells.join(" | ")));
-    }
+    let mut out = markdown_table(&headers(), &rows(report));
     let failed = errors(report);
     if !failed.is_empty() {
         out.push(String::new());
@@ -172,30 +182,132 @@ fn markdown(report: &Report) -> String {
     out.join("\n")
 }
 
+/// Appends the findings from `budget::check` under a rendered table.
+fn push_findings(out: &mut String, findings: &[Finding], format: Format) {
+    if findings.is_empty() {
+        return;
+    }
+    out.push_str("\n\n");
+    for f in findings {
+        let mark = match f.kind {
+            FindingKind::Warning => "warning",
+            FindingKind::Failure => "FAIL",
+        };
+        let bullet = if format == Format::Markdown { "- " } else { "" };
+        out.push_str(&format!("{bullet}{mark}: {}\n", f.message));
+    }
+}
+
 /// Renders a report, followed by any findings from `budget::check`.
 pub fn render(report: &Report, findings: &[Finding], format: Format) -> String {
-    match format {
-        Format::Json => serde_json::to_string_pretty(report).expect("reports always serialize"),
-        Format::Table | Format::Markdown => {
-            let mut out = if format == Format::Table {
-                table(report)
-            } else {
-                markdown(report)
-            };
-            if !findings.is_empty() {
-                out.push_str("\n\n");
-                for f in findings {
-                    let mark = match f.kind {
-                        FindingKind::Warning => "warning",
-                        FindingKind::Failure => "FAIL",
-                    };
-                    let bullet = if format == Format::Markdown { "- " } else { "" };
-                    out.push_str(&format!("{bullet}{mark}: {}\n", f.message));
-                }
+    let mut out = match format {
+        Format::Json => {
+            return serde_json::to_string_pretty(report).expect("reports always serialize")
+        }
+        Format::Table => table(report),
+        Format::Markdown => markdown(report),
+    };
+    push_findings(&mut out, findings, format);
+    out
+}
+
+// === Diffs
+
+/// A diff cell: the value alone when it did not change, otherwise
+/// "before -> after (+x.y%)".
+fn change(old: i64, new: i64) -> String {
+    if old == new {
+        return thousands(new);
+    }
+    let pct = if old == 0 {
+        "new".to_string()
+    } else {
+        // Tenths of a percent, so a small change does not read as 0%.
+        let permille = (i128::from(new) - i128::from(old)) * 1000 / i128::from(old);
+        let sign = if new < old { "-" } else { "+" };
+        let p = permille.unsigned_abs();
+        format!("{sign}{}.{}%", p / 10, p % 10)
+    };
+    format!("{} -> {} ({pct})", thousands(old), thousands(new))
+}
+
+/// One row per call in `current`, then one per call that only `baseline`
+/// has, and a summary of what changed.
+fn diff_rows(baseline: &Report, current: &Report) -> (Vec<Vec<String>>, String) {
+    let blank = || std::iter::repeat_n("-".to_string(), COLUMNS.len());
+    let values = |m| COLUMNS.iter().map(move |&c| thousands(c.value(m)));
+    let (mut changed, mut unchanged, mut added, mut removed) = (0, 0, 0, 0);
+    let mut rows = Vec::new();
+    for m in &current.measurements {
+        let mut row = Vec::new();
+        match (baseline.get(&m.name), &m.outcome) {
+            // The error is listed under the table.
+            (_, Outcome::Error { .. }) => {
+                row.push(m.name.clone());
+                row.extend(blank());
             }
-            out
+            (Some(before), Outcome::Ok) if before.outcome == Outcome::Ok => {
+                // Count every metric, not only the columns shown.
+                if METRICS.iter().any(|x| x.value(before) != x.value(m)) {
+                    changed += 1;
+                } else {
+                    unchanged += 1;
+                }
+                row.push(m.name.clone());
+                row.extend(COLUMNS.iter().map(|&c| change(c.value(before), c.value(m))));
+            }
+            (Some(_), Outcome::Ok) => {
+                row.push(format!("{} (failed in baseline)", m.name));
+                row.extend(values(m));
+            }
+            (None, Outcome::Ok) => {
+                added += 1;
+                row.push(format!("{} (new)", m.name));
+                row.extend(values(m));
+            }
+        }
+        rows.push(row);
+    }
+    for before in &baseline.measurements {
+        if current.get(&before.name).is_none() {
+            removed += 1;
+            let mut row = vec![format!("{} (removed)", before.name)];
+            row.extend(blank());
+            rows.push(row);
         }
     }
+    let summary = format!(
+        "Against the baseline: {changed} changed, {unchanged} unchanged, {added} new, {removed} removed. Changes are relative to the baseline value."
+    );
+    (rows, summary)
+}
+
+/// Renders `current` against `baseline`: each cell shows the baseline value,
+/// the current value and the change, so improvements show as well as
+/// regressions. Findings follow. JSON output is the current report, as with
+/// [`render`].
+pub fn render_diff(
+    baseline: &Report,
+    current: &Report,
+    findings: &[Finding],
+    format: Format,
+) -> String {
+    let (rows, summary) = diff_rows(baseline, current);
+    let mut lines = match format {
+        Format::Json => return render(current, findings, format),
+        Format::Table => aligned(&headers(), &rows),
+        Format::Markdown => markdown_table(&headers(), &rows),
+    };
+    let failed = errors(current);
+    if !failed.is_empty() && format == Format::Markdown {
+        lines.push(String::new());
+    }
+    lines.extend(failed);
+    lines.push(String::new());
+    lines.push(summary);
+    let mut out = lines.join("\n");
+    push_findings(&mut out, findings, format);
+    out
 }
 
 #[cfg(test)]
@@ -267,6 +379,67 @@ mod tests {
         let out = render(&report(vec![m]), &[], Format::Markdown);
         assert!(out.contains("| boom | - | - |"), "{out}");
         assert!(out.contains("`boom` failed: trap"), "{out}");
+    }
+
+    #[test]
+    fn changes_show_tenths_of_a_percent() {
+        assert_eq!(change(7, 7), "7");
+        assert_eq!(change(1_000, 1_003), "1,000 -> 1,003 (+0.3%)");
+        assert_eq!(change(1_000, 999), "1,000 -> 999 (-0.1%)");
+        assert_eq!(change(100_000, 99_999), "100,000 -> 99,999 (-0.0%)");
+        assert_eq!(change(0, 5), "0 -> 5 (new)");
+    }
+
+    #[test]
+    fn diff_shows_regressions_improvements_and_added_and_removed_calls() {
+        let base = report(vec![
+            measurement("a", 1_000_000, 1_000),
+            measurement("same", 5, 5),
+            measurement("gone", 1, 1),
+        ]);
+        let now = report(vec![
+            measurement("a", 1_100_000, 900),
+            measurement("same", 5, 5),
+            measurement("added", 2, 2),
+        ]);
+        let out = render_diff(&base, &now, &[], Format::Table);
+        assert!(out.contains("1,000,000 -> 1,100,000 (+10.0%)"), "{out}");
+        assert!(out.contains("1,000 -> 900 (-10.0%)"), "{out}");
+        assert!(out.contains("added (new)"), "{out}");
+        assert!(out.contains("gone (removed)"), "{out}");
+        assert!(
+            out.contains("1 changed, 1 unchanged, 1 new, 1 removed"),
+            "{out}"
+        );
+        let lines: Vec<_> = out.lines().collect();
+        assert!(lines[0].starts_with("Call"), "{out}");
+        assert!(lines[1].starts_with("a "), "{out}");
+    }
+
+    #[test]
+    fn diff_lists_failures_under_the_table() {
+        let base = report(vec![measurement("boom", 1, 1)]);
+        let mut m = measurement("boom", 1, 1);
+        m.outcome = Outcome::Error {
+            message: "trap".into(),
+        };
+        let out = render_diff(&base, &report(vec![m]), &[], Format::Markdown);
+        assert!(out.contains("| boom | - | - |"), "{out}");
+        assert!(out.contains("`boom` failed: trap"), "{out}");
+        assert!(out.contains("0 changed, 0 unchanged"), "{out}");
+    }
+
+    #[test]
+    fn markdown_diff_is_a_table_and_json_is_the_current_report() {
+        let base = report(vec![measurement("a", 1, 1)]);
+        let now = report(vec![measurement("a", 2, 1)]);
+        let md = render_diff(&base, &now, &[], Format::Markdown);
+        assert!(md.starts_with("| Call |"), "{md}");
+        assert!(md.contains("| a | 1 -> 2 (+100.0%) |"), "{md}");
+        assert_eq!(
+            render_diff(&base, &now, &[], Format::Json),
+            render(&now, &[], Format::Json)
+        );
     }
 
     #[test]

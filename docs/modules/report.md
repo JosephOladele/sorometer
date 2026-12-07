@@ -7,7 +7,7 @@ The report model, its JSON format and its table and Markdown output. This crate 
 | Path | What it holds |
 |---|---|
 | `crates/sorometer-report/src/model.rs` | `Report`, `Measurement`, `Resources`, `Fee`, `Limits`, `Outcome`, `Metric` and `METRICS` |
-| `crates/sorometer-report/src/render.rs` | `render`, `Format`, `thousands` |
+| `crates/sorometer-report/src/render.rs` | `render`, `render_diff` (the `compare` view), `Format`, `thousands` |
 
 ## Rules
 
