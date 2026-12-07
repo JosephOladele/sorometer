@@ -9,6 +9,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Architecture overview (`docs/architecture.md`) and decision records (`docs/adr/`) for the design choices behind the runner, the report, the checks, the action and the argument syntax.
 
 ### Changed
+- A baseline written by a newer sorometer, in a report format this version does not know, is refused with exit code 2 and a message saying which format it is, instead of being read with fields ignored. Library users get `Report::from_json` and `ReportError`.
 - Baseline checks warn about calls that are new or no longer run, so a renamed call cannot silently drop out of regression checking.
 
 ### Fixed

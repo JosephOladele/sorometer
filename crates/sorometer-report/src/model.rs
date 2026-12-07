@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 // === Types
 
@@ -74,8 +75,40 @@ pub struct Report {
     pub measurements: Vec<Measurement>,
 }
 
+/// Why a JSON report could not be read. Messages start with a verb so
+/// callers can put the file name in front.
+#[derive(Debug, Error)]
+pub enum ReportError {
+    #[error("is not a sorometer report: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error(
+        "was written by a newer sorometer (report format {found}); this one reads up to format {supported}, so upgrade sorometer or write the report again"
+    )]
+    NewerFormat { found: u32, supported: u32 },
+}
+
 impl Report {
     pub const VERSION: u32 = 1;
+
+    /// Parses a report written by `sorometer run -o`. Formats newer than
+    /// [`Report::VERSION`] are refused: they may parse with fields ignored
+    /// and compare wrongly.
+    pub fn from_json(text: &str) -> Result<Report, ReportError> {
+        // Read the version on its own first, since a newer format may not
+        // fit these structs at all.
+        #[derive(Deserialize)]
+        struct Header {
+            version: u32,
+        }
+        let header: Header = serde_json::from_str(text)?;
+        if header.version > Report::VERSION {
+            return Err(ReportError::NewerFormat {
+                found: header.version,
+                supported: Report::VERSION,
+            });
+        }
+        Ok(serde_json::from_str(text)?)
+    }
 
     pub fn get(&self, name: &str) -> Option<&Measurement> {
         self.measurements.iter().find(|m| m.name == name)
@@ -240,5 +273,36 @@ mod tests {
         let r = report(vec![measurement("a", 10, 20)]);
         let json = serde_json::to_string(&r).unwrap();
         assert_eq!(serde_json::from_str::<Report>(&json).unwrap(), r);
+        assert_eq!(Report::from_json(&json).unwrap(), r);
+    }
+
+    #[test]
+    fn newer_formats_are_refused() {
+        let mut r = report(vec![measurement("a", 10, 20)]);
+        r.version = Report::VERSION + 1;
+        let json = serde_json::to_string(&r).unwrap();
+        let err = Report::from_json(&json).unwrap_err().to_string();
+        assert!(
+            err.contains(&format!(
+                "newer sorometer (report format {})",
+                Report::VERSION + 1
+            )),
+            "{err}"
+        );
+
+        // Refused before the body is read, even if it no longer fits.
+        let reshaped = format!(r#"{{"version": {}, "calls": []}}"#, Report::VERSION + 1);
+        assert!(matches!(
+            Report::from_json(&reshaped),
+            Err(ReportError::NewerFormat { .. })
+        ));
+    }
+
+    #[test]
+    fn other_json_is_not_a_report() {
+        let err = Report::from_json(r#"{"name": "x"}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.starts_with("is not a sorometer report"), "{err}");
     }
 }

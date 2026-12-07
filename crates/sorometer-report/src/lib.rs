@@ -9,5 +9,7 @@ pub mod model;
 pub mod render;
 
 pub use budget::{check, Budget, CallBudget, CheckOptions, Finding, FindingKind};
-pub use model::{Fee, Limits, Measurement, Metric, Outcome, Report, Resources, METRICS};
+pub use model::{
+    Fee, Limits, Measurement, Metric, Outcome, Report, ReportError, Resources, METRICS,
+};
 pub use render::{render, Format};

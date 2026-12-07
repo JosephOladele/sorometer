@@ -21,6 +21,9 @@ Fees use the Mainnet fee snapshot in `soroban-sdk`, which uses a deliberately hi
 **The first build is slow**
 sorometer compiles the Soroban host from `soroban-sdk`. Later builds are cached; in CI, `Swatinem/rust-cache` keeps them between runs.
 
+**`baseline.json was written by a newer sorometer (report format N)`**
+The baseline came from a newer sorometer whose report format this one does not know, so comparing them could silently ignore fields. Upgrade sorometer to the version that wrote it, or write the baseline again with this one.
+
 **Baseline check fails after updating soroban-sdk**
 A new host can meter the same code differently. Rerun on main with the new version, save a fresh baseline and review the diff.
 
