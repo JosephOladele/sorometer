@@ -40,7 +40,7 @@ Trimmed from a run of `examples/sorometer.toml`:
 {
   "version": 1,
   "limits": {
-    "source": "Stellar Mainnet snapshot in soroban-sdk",
+    "source": "Stellar Mainnet snapshot in soroban-sdk 30.0.0",
     "instructions": 400000000,
     "mem_bytes": 41943040,
     "write_bytes": 132096

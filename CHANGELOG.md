@@ -10,6 +10,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Changed
 - A baseline written by a newer sorometer, in a report format this version does not know, is refused with exit code 2 and a message saying which format it is, instead of being read with fields ignored. Library users get `Report::from_json` and `ReportError`.
+- Reports name the exact soroban-sdk version in `limits.source` (for example "Stellar Mainnet snapshot in soroban-sdk 30.0.0"), read from `Cargo.lock` when sorometer is built, and checking against a baseline measured with another version warns that the numbers can change with the SDK alone. Library users get `sorometer_core::SOROBAN_SDK_VERSION`.
 - Baseline checks warn about calls that are new or no longer run, so a renamed call cannot silently drop out of regression checking.
 
 ### Fixed

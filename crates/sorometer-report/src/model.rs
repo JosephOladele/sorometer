@@ -36,7 +36,8 @@ pub struct Fee {
 /// Per-transaction network limits the measurements are compared with.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
-    /// Where the numbers come from, for example "mainnet snapshot in soroban-sdk 29.0.1".
+    /// Where the numbers come from, for example "Stellar Mainnet snapshot in
+    /// soroban-sdk 30.0.0". Baselines with a different source get a warning.
     pub source: String,
     pub instructions: i64,
     pub mem_bytes: i64,
