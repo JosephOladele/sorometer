@@ -84,6 +84,42 @@ fn bad_scenario_exits_2_with_the_reason() {
 }
 
 #[test]
+fn baseline_from_a_newer_sorometer_exits_2() {
+    let dir = scratch("newer-baseline");
+    let config = dir.join("sorometer.toml");
+    let current = dir.join("current.json");
+    let newer = dir.join("newer.json");
+    fs::write(&config, TRANSFER).unwrap();
+    assert!(bin()
+        .args(["run", "-c"])
+        .arg(&config)
+        .arg("-o")
+        .arg(&current)
+        .status()
+        .unwrap()
+        .success());
+    let json = fs::read_to_string(&current).unwrap();
+    fs::write(
+        &newer,
+        json.replacen("\"version\": 1", "\"version\": 99", 1),
+    )
+    .unwrap();
+
+    let out = bin()
+        .arg("compare")
+        .arg(&newer)
+        .arg(&current)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("newer.json was written by a newer sorometer (report format 99)"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn init_refuses_to_overwrite() {
     let dir = scratch("init");
     let config = dir.join("sorometer.toml");

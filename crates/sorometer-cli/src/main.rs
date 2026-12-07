@@ -83,8 +83,7 @@ fn main() -> ExitCode {
 fn read_report(path: &PathBuf) -> Result<Report, String> {
     let text =
         fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    serde_json::from_str(&text)
-        .map_err(|e| format!("{} is not a sorometer report: {e}", path.display()))
+    Report::from_json(&text).map_err(|e| format!("{} {e}", path.display()))
 }
 
 fn format_of(name: &str) -> Result<Format, String> {
