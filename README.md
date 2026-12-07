@@ -136,6 +136,19 @@ flowchart LR
 | `--format` | `table` | `table`, `markdown` or `json` |
 | `--allow-errors` | off | Report failing calls without failing the run |
 
+`sorometer compare base.json pr.json` runs the same checks on two saved reports and shows each call's before and after values with the change, so improvements show as well as regressions. Here a token transfer moved a larger amount and a call was added:
+
+```text
+Call                     CPU instructions                    Memory  Entries  Write bytes  Event bytes                   Fee (stroops)
+transfer       155,474 -> 156,942 (+0.9%)  22,962 -> 23,122 (+0.6%)        9          520          236  3,332,251 -> 3,332,252 (+0.0%)
+approve                            98,519                    17,013        6          364          256                       2,206,528
+balance (new)                      47,219                     8,443        2            0            0                              34
+
+Against the baseline: 1 changed, 1 unchanged, 1 new, 0 removed. Changes are relative to the baseline value.
+
+warning: `balance` is new: the baseline has nothing to compare it with
+```
+
 Scenario keys, budget metrics and action inputs: [docs/configuration.md](docs/configuration.md).
 
 ## Documentation

@@ -5,7 +5,9 @@ use std::{fs, path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 use sorometer_core::Scenario;
-use sorometer_report::{check, render, Budget, CheckOptions, FindingKind, Format, Report};
+use sorometer_report::{
+    check, render, render_diff, Budget, CheckOptions, FindingKind, Format, Report,
+};
 
 const STARTER: &str = include_str!("starter.toml");
 
@@ -51,7 +53,8 @@ enum Command {
         #[command(flatten)]
         check: CheckArgs,
     },
-    /// Compare two JSON reports, for example main against a pull request.
+    /// Compare two JSON reports, for example main against a pull request:
+    /// each call's before and after values and the change.
     Compare {
         baseline: PathBuf,
         current: PathBuf,
@@ -146,7 +149,9 @@ fn run(cli: Cli) -> Result<bool, String> {
                 warn_at_pct: check.warn_at,
                 ..Default::default()
             };
-            Ok(report_and_check(&current, &options, format))
+            let findings = sorometer_report::check(&current, &options);
+            println!("{}", render_diff(&baseline, &current, &findings, format));
+            Ok(!findings.iter().any(|f| f.kind == FindingKind::Failure))
         }
         Command::Init { path, force } => {
             if path.exists() && !force {
