@@ -21,6 +21,7 @@ use thiserror::Error;
 use crate::{
     args::{parse_arg, ArgError},
     scenario::{Call, Expect, Scenario},
+    SOROBAN_SDK_VERSION,
 };
 
 #[derive(Debug, Error)]
@@ -41,11 +42,13 @@ pub enum RunError {
     ClockOverflow(String),
 }
 
-/// The per-transaction Mainnet limits that ship with soroban-sdk.
+/// The per-transaction Mainnet limits that ship with soroban-sdk. `source`
+/// names the exact SDK version, since limits and fee rates change between
+/// versions.
 pub fn mainnet_limits() -> Limits {
     let l = InvocationResourceLimits::mainnet();
     Limits {
-        source: "Stellar Mainnet snapshot in soroban-sdk".into(),
+        source: format!("Stellar Mainnet snapshot in soroban-sdk {SOROBAN_SDK_VERSION}"),
         instructions: l.instructions,
         mem_bytes: l.mem_bytes,
         disk_read_entries: l.disk_read_entries,
@@ -240,6 +243,21 @@ mod tests {
     fn mainnet_limits_are_positive() {
         let l = mainnet_limits();
         assert!(l.instructions > 0 && l.mem_bytes > 0 && l.write_bytes > 0);
+    }
+
+    #[test]
+    fn limits_name_the_sdk_version() {
+        let source = mainnet_limits().source;
+        let version = source
+            .strip_prefix("Stellar Mainnet snapshot in soroban-sdk ")
+            .unwrap_or_else(|| panic!("{source}"));
+        let parts: Vec<_> = version.split(['.', '-']).collect();
+        assert!(
+            parts.len() >= 3 && parts[..3].iter().all(|p| p.parse::<u32>().is_ok()),
+            "{source}"
+        );
+        // The workspace pins soroban-sdk, so the build must have found it.
+        assert_eq!(version, SOROBAN_SDK_VERSION);
     }
 
     #[test]

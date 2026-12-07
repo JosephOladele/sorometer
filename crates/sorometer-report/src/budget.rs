@@ -161,6 +161,17 @@ pub fn check(report: &Report, options: &CheckOptions) -> Vec<Finding> {
         }
     }
     if let Some(baseline) = options.baseline {
+        // Another SDK means another host, limits and fee rates, so a change
+        // in the numbers may not come from the contract.
+        if baseline.limits.source != report.limits.source {
+            out.push(finding(
+                FindingKind::Warning,
+                format!(
+                    "the baseline was measured with {}, this run with {}; numbers can change with the SDK alone",
+                    baseline.limits.source, report.limits.source
+                ),
+            ));
+        }
         // A renamed call would otherwise drop out of regression checking
         // without anyone noticing.
         for before in &baseline.measurements {
@@ -315,6 +326,23 @@ mod tests {
             .message
             .contains("`old` is in the baseline but was not run")));
         assert!(f.iter().any(|f| f.message.contains("`new` is new")));
+    }
+
+    #[test]
+    fn a_baseline_from_another_sdk_warns() {
+        let mut base = report(vec![measurement("a", 1_000, 10)]);
+        base.limits.source = "Stellar Mainnet snapshot in soroban-sdk 29.0.1".into();
+        let now = report(vec![measurement("a", 1_000, 10)]);
+        let f = check(
+            &now,
+            &CheckOptions {
+                baseline: Some(&base),
+                ..Default::default()
+            },
+        );
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert_eq!(f[0].kind, FindingKind::Warning);
+        assert!(f[0].message.contains("soroban-sdk 29.0.1"), "{f:?}");
     }
 
     #[test]

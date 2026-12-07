@@ -18,7 +18,7 @@ notes get 4 KB                288,865 (0%)  1,207,547 (2%)   3 (0%)       0 (0%)
 notes get missing             283,324 (0%)  1,204,263 (2%)   3 (0%)       0 (0%)       0 (0%)            199
 xlm transfer                  170,303 (0%)     28,910 (0%)   9 (2%)     520 (0%)     236 (1%)      3,332,262
 
-Percentages are of the per-transaction limit (Stellar Mainnet snapshot in soroban-sdk).
+Percentages are of the per-transaction limit (Stellar Mainnet snapshot in soroban-sdk 30.0.0).
 ```
 
 ## Why

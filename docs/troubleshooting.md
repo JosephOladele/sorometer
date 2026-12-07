@@ -25,6 +25,6 @@ sorometer compiles the Soroban host from `soroban-sdk`. Later builds are cached;
 The baseline came from a newer sorometer whose report format this one does not know, so comparing them could silently ignore fields. Upgrade sorometer to the version that wrote it, or write the baseline again with this one.
 
 **Baseline check fails after updating soroban-sdk**
-A new host can meter the same code differently. Rerun on main with the new version, save a fresh baseline and review the diff.
+The run also warns that `the baseline was measured with` another soroban-sdk. A new host can meter the same code differently. Rerun on main with the new version, save a fresh baseline and review the diff.
 
 Still stuck? Open a [bug report](https://github.com/sorocon-labs/sorometer/issues/new?template=bug_report.yml) with the scenario, the full output and your versions.
