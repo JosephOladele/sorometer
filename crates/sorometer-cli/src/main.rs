@@ -1,7 +1,7 @@
 //! `sorometer`: measure what Soroban contract calls cost, compare against a
 //! baseline or budget, and exit non-zero when something grew too much.
 
-use std::{fs, path::PathBuf, process::ExitCode};
+use std::{fs, path::PathBuf, process::ExitCode, sync::OnceLock};
 
 use clap::{Parser, Subcommand};
 use sorometer_core::Scenario;
@@ -11,8 +11,21 @@ use sorometer_report::{
 
 const STARTER: &str = include_str!("starter.toml");
 
+/// `sorometer x.y.z (soroban-sdk a.b.c)`: measurements depend on the Soroban
+/// host the binary was built with, so the version names both.
+fn version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| {
+        format!(
+            "{} (soroban-sdk {})",
+            env!("CARGO_PKG_VERSION"),
+            sorometer_core::SOROBAN_SDK_VERSION
+        )
+    })
+}
+
 #[derive(Parser)]
-#[command(name = "sorometer", version, about)]
+#[command(name = "sorometer", version = version(), about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,

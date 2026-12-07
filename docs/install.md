@@ -40,6 +40,8 @@ sorometer --version
 
 The first build compiles the Soroban host and takes a few minutes.
 
+`sorometer --version` also names the soroban-sdk it was built with, for example `sorometer 0.1.0 (soroban-sdk 30.0.0)`. Its host and Mainnet snapshot are what every measurement uses, so two builds with different SDKs can report different numbers for the same call.
+
 ## Profile your contract
 
 ```bash

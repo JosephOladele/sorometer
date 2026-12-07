@@ -29,6 +29,21 @@ args = ["@alice", "@bob", "i128:100"]
 "#;
 
 #[test]
+fn version_names_the_soroban_sdk() {
+    let out = bin().arg("--version").output().unwrap();
+    assert!(out.status.success());
+    let sdk = sorometer_core::SOROBAN_SDK_VERSION;
+    assert_ne!(sdk, "unknown", "Cargo.lock was not found at build time");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!(
+            "sorometer {} (soroban-sdk {sdk})\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
+}
+
+#[test]
 fn run_prints_a_table_and_writes_json() {
     let dir = scratch("run");
     let config = dir.join("sorometer.toml");
